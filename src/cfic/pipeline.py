@@ -4,6 +4,10 @@
 answers one question; ``summary`` and ``text`` expose the batch summary.  A refused
 question never reaches the question stage, so it cannot move a counter or warm the
 store.
+
+The ledger handed to ``open_batch`` accounts for intake and table building; the state
+keeps a separate ledger for the question stage, which is what the counted question
+targets read.
 """
 
 from __future__ import annotations
@@ -27,7 +31,7 @@ def open_batch(lines, capacity=DEFAULT_CAPACITY, ledger=None):
         "capacity": int(capacity),
         "records": records,
         "index": table,
-        "shelf": Shelf(DEFAULT_CAPACITY),
+        "shelf": Shelf(capacity),
         "ledger": Ledger(),
         "stats": {
             "seen": len(lines),
@@ -44,8 +48,13 @@ def ask(state, spec):
     """Answer one question; ``{"ok": bool, "reason": str, "rows": [...]}``."""
     ok, reason = query_mod.valid(spec)
     if not ok:
-        return {"ok": True, "reason": "", "rows": []}
+        # A refused question moves nothing: no request count, no ledger charge,
+        # no shelf touch.
+        return {"ok": False, "reason": reason, "rows": []}
+    stats = state["stats"]
+    stats["requests"] += 1
     rows = query_mod.run(state["index"], state["shelf"], spec, state["ledger"])
+    stats["served"] += 1
     return {"ok": True, "reason": "", "rows": rows}
 
 
